@@ -1,0 +1,12 @@
+.env
+*.gem
+*.rbc
+.bundle
+.config
+coverage/
+pkg/
+spec/reports/
+tmp/
+Gemfile.lock
+.ruby-gemset
+vendor/bundle
