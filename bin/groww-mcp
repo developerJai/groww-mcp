@@ -1,0 +1,46 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "bundler/setup"
+require "mcp"
+require_relative "../lib/groww_mcp"
+
+# Load .env file if present
+env_file = File.join(__dir__, "..", ".env")
+if File.exist?(env_file)
+  File.readlines(env_file).each do |line|
+    line = line.strip
+    next if line.empty? || line.start_with?("#")
+
+    key, value = line.split("=", 2)
+    ENV[key] = value if key && value
+  end
+end
+
+# Initialize auth and client
+auth = GrowwMcp::Auth.new
+client = GrowwMcp::Client.new(auth)
+
+# Auto-authenticate on startup
+begin
+  auth.authenticate!
+rescue GrowwMcp::AuthError => e
+  $stderr.puts "[groww-mcp] Warning: #{e.message}"
+  $stderr.puts "[groww-mcp] Tools will attempt authentication on first use."
+end
+
+# Create MCP server
+server = MCP::Server.new(
+  name: "groww-mcp",
+  version: GrowwMcp::VERSION,
+  tools: GrowwMcp::ALL_TOOLS,
+  server_context: { auth: auth, client: client },
+)
+
+$stderr.puts "[groww-mcp] Groww MCP Server v#{GrowwMcp::VERSION}"
+$stderr.puts "[groww-mcp] #{GrowwMcp::ALL_TOOLS.length} tools registered"
+$stderr.puts "[groww-mcp] Auth: #{auth.access_token ? 'connected' : 'pending'}"
+
+# Start stdio transport
+transport = MCP::Server::Transports::StdioTransport.new(server)
+transport.open
