@@ -5,8 +5,8 @@ require_relative "lib/groww_mcp/version"
 Gem::Specification.new do |spec|
   spec.name = "groww-mcp"
   spec.version = GrowwMcp::VERSION
-  spec.authors = ["Jai Kumar Rajput"]
-  spec.email = ["jairajput2105@gmail.com"]
+  spec.authors = ["Jai Rajput"]
+  spec.email = ["jai@tecorb.co"]
 
   spec.summary = "MCP server for Groww Trading API"
   spec.description = "A Model Context Protocol (MCP) server that connects AI assistants to the Groww trading platform. Supports automated TOTP authentication, portfolio management, order execution, and live market data."
