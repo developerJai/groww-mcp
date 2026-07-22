@@ -68,7 +68,7 @@ module GrowwMcp
     end
 
     class PlaceOrder < GrowwMcp::BaseTool
-      description "Place a buy or sell order on Groww. Supports MARKET, LIMIT, SL, and SL-M order types. " \
+      description "Place a buy or sell order on Groww. Supports MARKET, LIMIT, SL, and SL_M order types. " \
                   "For stocks use segment=CASH with product CNC (delivery) or MIS (intraday). " \
                   "For F&O use segment=FNO with product NRML. " \
                   "⚠️ This executes a REAL trade with REAL money. Always confirm with the user first."
@@ -91,8 +91,8 @@ module GrowwMcp
           },
           order_type: {
             type: "string",
-            enum: %w[MARKET LIMIT SL SL-M],
-            description: "MARKET=instant, LIMIT=at price, SL=stop loss limit, SL-M=stop loss market",
+            enum: %w[MARKET LIMIT SL SL_M],
+            description: "MARKET=instant, LIMIT=at price, SL=stop loss limit, SL_M=stop loss market",
           },
           quantity: {
             type: "integer",
@@ -104,7 +104,7 @@ module GrowwMcp
           },
           trigger_price: {
             type: "number",
-            description: "Trigger price (required for SL and SL-M orders)",
+            description: "Trigger price (required for SL and SL_M orders)",
           },
           product: {
             type: "string",
@@ -151,27 +151,32 @@ module GrowwMcp
     end
 
     class ModifyOrder < GrowwMcp::BaseTool
-      description "Modify an existing open order. You can change quantity, price, trigger price, or order type."
+      description "Modify an existing open order (change quantity, price, or trigger price). " \
+                  "The Groww API requires quantity, order_type, and segment on every modify — " \
+                  "pass the order's current values for anything you are not changing."
 
       input_schema(
         properties: {
           order_id: { type: "string", description: "Groww order ID to modify" },
-          quantity: { type: "integer", description: "New quantity (optional)" },
+          quantity: { type: "integer", description: "Quantity (required — pass current value if unchanged)" },
+          order_type: { type: "string", enum: %w[MARKET LIMIT SL SL_M], description: "Order type (required — pass current value if unchanged)" },
+          segment: { type: "string", enum: %w[CASH FNO], description: "Market segment of the order" },
           price: { type: "number", description: "New price (optional)" },
           trigger_price: { type: "number", description: "New trigger price (optional)" },
-          order_type: { type: "string", enum: %w[MARKET LIMIT SL SL-M], description: "New order type (optional)" },
         },
-        required: ["order_id"],
+        required: %w[order_id quantity order_type segment],
       )
 
       class << self
-        def call(server_context:, order_id:, quantity: nil, price: nil, trigger_price: nil, order_type: nil)
+        def call(server_context:, order_id:, quantity:, order_type:, segment:, price: nil, trigger_price: nil)
           client = server_context[:client]
-          mods = {}
-          mods[:quantity] = quantity if quantity
+          mods = {
+            quantity: quantity,
+            order_type: order_type,
+            segment: segment,
+          }
           mods[:price] = price if price
           mods[:trigger_price] = trigger_price if trigger_price
-          mods[:order_type] = order_type if order_type
 
           result = client.modify_order(order_id, mods)
           format_response(result)

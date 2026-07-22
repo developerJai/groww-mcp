@@ -79,7 +79,7 @@ module GrowwMcp
                 trading_symbol: { type: "string", description: "Stock/option symbol (e.g., RELIANCE, NIFTY24JUL25000CE)" },
                 exchange: { type: "string", enum: %w[NSE BSE], description: "Exchange" },
                 transaction_type: { type: "string", enum: %w[BUY SELL], description: "Buy or sell" },
-                order_type: { type: "string", enum: %w[MARKET LIMIT SL SL-M], description: "Order type" },
+                order_type: { type: "string", enum: %w[MARKET LIMIT SL SL_M], description: "Order type" },
                 quantity: { type: "integer", description: "Number of shares/lots" },
                 price: { type: "number", description: "Limit price (for LIMIT/SL orders)" },
                 product: { type: "string", enum: %w[CNC MIS NRML], description: "CNC=delivery, MIS=intraday, NRML=F&O" },

@@ -45,6 +45,8 @@ module GrowwMcp
     end
 
     def place_order(order)
+      # reference_id lets Groww dedupe if the same order is ever re-submitted
+      order = { order_reference_id: generate_reference_id }.merge(order)
       post("/v1/order/create", order)
     end
 
@@ -62,24 +64,26 @@ module GrowwMcp
 
     # === Smart Orders (GTT/OCO) ===
 
-    def smart_order_list(segment: nil, page: nil, page_size: nil)
+    def smart_order_list(smart_order_type: nil, page: nil, page_size: nil)
       params = {}
-      params[:segment] = segment if segment
+      params[:smart_order_type] = smart_order_type if smart_order_type
       params[:page] = page if page
       params[:page_size] = page_size if page_size
-      get("/v1/smart-order/list", params)
+      get("/v1/order-advance/list", params)
     end
 
     def create_smart_order(order)
-      post("/v1/smart-order/create", order)
+      order = { reference_id: generate_reference_id }.merge(order)
+      post("/v1/order-advance/create", order)
     end
 
-    def modify_smart_order(order_id, modifications)
-      post("/v1/smart-order/modify", modifications.merge(groww_order_id: order_id))
+    def modify_smart_order(smart_order_id, smart_order_type:, segment:, modifications: {})
+      put("/v1/order-advance/modify/#{smart_order_id}",
+          modifications.merge(smart_order_type: smart_order_type, segment: segment))
     end
 
-    def cancel_smart_order(order_id, segment: "CASH")
-      post("/v1/smart-order/cancel", groww_order_id: order_id, segment: segment)
+    def cancel_smart_order(smart_order_id, smart_order_type:, segment: "CASH")
+      post("/v1/order-advance/cancel/#{segment}/#{smart_order_type}/#{smart_order_id}", {})
     end
 
     # === Live Data (requires ₹499/mo subscription) ===
@@ -184,10 +188,28 @@ module GrowwMcp
       request["X-API-VERSION"] = "1.0"
       request.body = body.to_json
 
-      execute(uri, request)
+      execute(uri, request, idempotent: false)
     end
 
-    def execute(uri, request)
+    def put(path, body)
+      token = @auth.ensure_token!
+
+      uri = URI("#{BASE_URL}#{path}")
+      request = Net::HTTP::Put.new(uri)
+      request["Authorization"] = "Bearer #{token}"
+      request["Content-Type"] = "application/json"
+      request["Accept"] = "application/json"
+      request["X-API-VERSION"] = "1.0"
+      request.body = body.to_json
+
+      execute(uri, request, idempotent: false)
+    end
+
+    def generate_reference_id
+      rand(10_000_000..99_999_999).to_s
+    end
+
+    def execute(uri, request, idempotent: true)
       retries = 0
 
       begin
@@ -212,13 +234,28 @@ module GrowwMcp
                     response.body
           raise ApiError, "Groww API error (#{response.code}): #{message}"
         end
-      rescue Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNRESET => e
+      rescue Net::OpenTimeout => e
+        # Connection was never established, so the request was not sent — safe to retry.
         retries += 1
         if retries <= MAX_RETRIES
           sleep(RETRY_DELAY * retries)
           retry
         end
         raise ApiError, "Network error after #{MAX_RETRIES} retries: #{e.message}"
+      rescue Net::ReadTimeout, Errno::ECONNRESET => e
+        # The request may have already reached Groww. Retrying a non-idempotent
+        # request (order create/modify/cancel) could execute it twice.
+        if idempotent
+          retries += 1
+          if retries <= MAX_RETRIES
+            sleep(RETRY_DELAY * retries)
+            retry
+          end
+          raise ApiError, "Network error after #{MAX_RETRIES} retries: #{e.message}"
+        end
+        raise ApiError, "Network error (#{e.class}): #{e.message}. NOT retried because the request " \
+                        "may have already been accepted by Groww — check order status " \
+                        "(get_orders / get_smart_orders) before submitting again."
       end
     end
   end
