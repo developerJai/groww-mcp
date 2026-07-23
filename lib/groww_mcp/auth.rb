@@ -50,6 +50,13 @@ module GrowwMcp
       @access_token
     end
 
+    # Drop the cached token so the next ensure_token! re-authenticates.
+    # Called by the client when the API returns 401 (stale/expired token).
+    def invalidate!
+      @access_token = nil
+      @token_expiry = nil
+    end
+
     private
 
     # TOTP-based authentication (fully automated, no manual steps)

@@ -3,12 +3,16 @@
 require "net/http"
 require "json"
 require "uri"
+require "csv"
+require "tmpdir"
 
 module GrowwMcp
   class Client
     BASE_URL = "https://api.groww.in"
     MAX_RETRIES = 3
     RETRY_DELAY = 0.5
+    INSTRUMENTS_CACHE_PATH = File.join(Dir.tmpdir, "groww-mcp-instruments.csv")
+    INSTRUMENTS_CACHE_TTL = 24 * 60 * 60 # 24 hours
 
     def initialize(auth)
       @auth = auth
@@ -93,40 +97,77 @@ module GrowwMcp
     end
 
     def ltp(symbols, exchange: "NSE", segment: "CASH")
-      params = { exchange: exchange, segment: segment }
-      # Multiple trading_symbol params
-      query = URI.encode_www_form(params) + symbols.map { |s| "&trading_symbol=#{URI.encode_www_form_component(s)}" }.join
-      get("/v1/live-data/ltp?#{query}")
+      get("/v1/live-data/ltp", segment: segment, exchange_symbols: exchange_symbols(symbols, exchange))
     end
 
     def ohlc(symbols, exchange: "NSE", segment: "CASH")
-      params = { exchange: exchange, segment: segment }
-      query = URI.encode_www_form(params) + symbols.map { |s| "&trading_symbol=#{URI.encode_www_form_component(s)}" }.join
-      get("/v1/live-data/ohlc?#{query}")
+      get("/v1/live-data/ohlc", segment: segment, exchange_symbols: exchange_symbols(symbols, exchange))
     end
 
     # === Option Chain (requires ₹499/mo subscription) ===
 
-    def option_chain(trading_symbol, exchange: "NSE")
-      get("/v1/live-data/option-chain", trading_symbol: trading_symbol, exchange: exchange, segment: "FNO")
+    def option_chain(underlying, expiry_date:, exchange: "NSE")
+      get("/v1/option-chain/exchange/#{exchange}/underlying/#{underlying}", expiry_date: expiry_date)
+    end
+
+    # === Greeks (requires ₹499/mo subscription) ===
+
+    def greeks(trading_symbol:, underlying:, expiry:, exchange: "NSE")
+      get("/v1/live-data/greeks/exchange/#{exchange}/underlying/#{underlying}" \
+          "/trading_symbol/#{trading_symbol}/expiry/#{expiry}")
     end
 
     # === Historical Data (requires ₹499/mo subscription) ===
 
-    def historical_candles(trading_symbol, start_time, end_time, exchange: "NSE", segment: "CASH")
-      get("/v1/historical/candle/range",
-          trading_symbol: trading_symbol, exchange: exchange, segment: segment,
-          start_time: start_time, end_time: end_time)
+    def historical_candles(trading_symbol, start_time, end_time, exchange: "NSE", segment: "CASH",
+                           interval_in_minutes: nil)
+      params = {
+        trading_symbol: trading_symbol, exchange: exchange, segment: segment,
+        start_time: normalize_time(start_time), end_time: normalize_time(end_time),
+      }
+      params[:interval_in_minutes] = interval_in_minutes if interval_in_minutes
+      get("/v1/historical/candle/range", params)
     end
 
-    # === Instruments ===
+    # === Instruments (local — resolved from Groww's public instruments CSV) ===
 
-    def search_instruments(query)
-      get("/v1/instruments/search", q: query)
+    # Case-insensitive substring search on trading symbol and name.
+    # Runs entirely locally against the cached instruments CSV — no API call,
+    # no Live Data subscription needed.
+    def search_instruments(query, limit: 20)
+      q = query.to_s.downcase
+      return [] if q.empty?
+
+      matches = []
+      instruments.each do |row|
+        symbol = row["trading_symbol"].to_s.downcase
+        name = row["name"].to_s.downcase
+        matches << row if symbol.include?(q) || name.include?(q)
+      end
+
+      # Rank so the most useful rows surface first: exact symbol match,
+      # then CASH (equity) before FNO contracts, then symbol-prefix matches.
+      matches.sort_by! do |row|
+        symbol = row["trading_symbol"].to_s.downcase
+        [symbol == q ? 0 : 1,
+         row["segment"] == "CASH" ? 0 : 1,
+         symbol.start_with?(q) ? 0 : 1,
+         symbol]
+      end
+      matches.first(limit).map(&:to_h)
     end
 
+    # Exact trading-symbol match (case-insensitive), filtered by exchange/segment.
+    # Returns the matching row as a Hash, or nil if not found.
     def instrument_detail(trading_symbol, exchange: "NSE", segment: "CASH")
-      get("/v1/instruments/detail", trading_symbol: trading_symbol, exchange: exchange, segment: segment)
+      instruments.each do |row|
+        next unless row["trading_symbol"].to_s.casecmp?(trading_symbol.to_s)
+        next if exchange && !row["exchange"].to_s.empty? && !row["exchange"].casecmp?(exchange.to_s)
+        next if segment && !row["segment"].to_s.empty? && !row["segment"].casecmp?(segment.to_s)
+
+        return row.to_h
+      end
+      nil
     end
 
     def download_instruments
@@ -137,29 +178,57 @@ module GrowwMcp
       response.body
     end
 
-    # === Backtesting (requires ₹499/mo subscription) ===
-
-    def run_backtest(strategy)
-      post("/v1/backtest/run", strategy)
-    end
-
     # === User ===
 
     def profile
-      get("/v1/user/profile")
+      get("/v1/user/detail")
     end
 
     # === Margin ===
 
-    def margin_available
-      get("/v1/margin/available")
-    end
-
-    def calculate_margin(orders)
-      post("/v1/margin/order", orders)
+    # Margin requirement for a basket of orders.
+    # Body is a JSON ARRAY of order objects; segment goes as a query param.
+    def calculate_margin(orders, segment:)
+      post("/v1/margins/detail/orders", orders, params: { segment: segment })
     end
 
     private
+
+    # Build the comma-separated "EXCHANGE_SYMBOL" pairs the live-data API expects,
+    # e.g. ["RELIANCE", "TCS"] + NSE => "NSE_RELIANCE,NSE_TCS".
+    # Symbols already containing "_" are passed through untouched.
+    def exchange_symbols(symbols, exchange)
+      Array(symbols).map { |s| s.include?("_") ? s : "#{exchange}_#{s}" }.join(",")
+    end
+
+    # Historical API accepts epoch MILLISECONDS or "yyyy-MM-dd HH:mm:ss" strings.
+    # Strings pass through; numbers that look like epoch seconds get converted to ms.
+    def normalize_time(value)
+      return value if value.is_a?(String)
+
+      n = value.to_i
+      n < 1_000_000_000_000 ? n * 1000 : n
+    end
+
+    # Cached, parsed instruments CSV (24h TTL, stored in the system tmp dir).
+    def instruments
+      if @instruments.nil? || (Time.now - @instruments_loaded_at) > INSTRUMENTS_CACHE_TTL
+        @instruments = CSV.parse(instruments_csv, headers: true)
+        @instruments_loaded_at = Time.now
+      end
+      @instruments
+    end
+
+    def instruments_csv
+      cache = INSTRUMENTS_CACHE_PATH
+      if File.exist?(cache) && (Time.now - File.mtime(cache)) < INSTRUMENTS_CACHE_TTL
+        File.read(cache)
+      else
+        data = download_instruments
+        File.write(cache, data)
+        data
+      end
+    end
 
     def get(path, params = {})
       token = @auth.ensure_token!
@@ -177,10 +246,11 @@ module GrowwMcp
       execute(uri, request)
     end
 
-    def post(path, body)
+    def post(path, body, params: {})
       token = @auth.ensure_token!
 
       uri = URI("#{BASE_URL}#{path}")
+      uri.query = URI.encode_www_form(params) unless params.empty?
       request = Net::HTTP::Post.new(uri)
       request["Authorization"] = "Bearer #{token}"
       request["Content-Type"] = "application/json"
@@ -211,6 +281,7 @@ module GrowwMcp
 
     def execute(uri, request, idempotent: true)
       retries = 0
+      auth_retried = false
 
       begin
         http = Net::HTTP.new(uri.host, uri.port)
@@ -223,6 +294,13 @@ module GrowwMcp
         case response
         when Net::HTTPSuccess
           JSON.parse(response.body)
+        when Net::HTTPUnauthorized
+          if auth_retried
+            raise ApiError, "Groww API error (401): token expired — Groww tokens expire daily at " \
+                            "6 AM IST; update GROWW_ACCESS_TOKEN or switch to TOTP auth " \
+                            "(GROWW_TOTP_KEY + GROWW_TOTP_SECRET) for automatic refresh."
+          end
+          raise StaleTokenRetry
         when Net::HTTPTooManyRequests
           raise RateLimitError, "Rate limited. Try again later."
         when Net::HTTPForbidden
@@ -234,6 +312,14 @@ module GrowwMcp
                     response.body
           raise ApiError, "Groww API error (#{response.code}): #{message}"
         end
+      rescue StaleTokenRetry
+        # 401 — the cached token is stale (Groww tokens expire daily at 6 AM IST).
+        # Invalidate it, fetch a fresh one, update the Authorization header on the
+        # already-built request, and retry exactly once.
+        auth_retried = true
+        @auth.invalidate!
+        request["Authorization"] = "Bearer #{@auth.ensure_token!}"
+        retry
       rescue Net::OpenTimeout => e
         # Connection was never established, so the request was not sent — safe to retry.
         retries += 1
@@ -263,4 +349,8 @@ module GrowwMcp
   class ApiError < StandardError; end
   class RateLimitError < ApiError; end
   class ForbiddenError < ApiError; end
+
+  # Internal sentinel: raised on the first 401 so Client#execute can refresh
+  # the token and retry the request once. Never propagates to callers.
+  class StaleTokenRetry < StandardError; end
 end

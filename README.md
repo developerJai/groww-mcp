@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Groww API](https://img.shields.io/badge/Groww-Trade%20API-00d09c?logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==)](https://groww.in/trade-api)
 
-> **The most complete MCP server for Groww** — 25 tools, automated TOTP auth, smart orders (GTT/OCO), option chain with Greeks, and backtesting. No other Groww MCP has all of these.
+> **The most complete MCP server for Groww** — 25 tools, automated TOTP auth, smart orders (GTT/OCO), option chain with Greeks, and local instrument search. No other Groww MCP has all of these.
 
 A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that connects AI assistants (Claude, GPT, Gemini) to the [Groww](https://groww.in/) trading platform. Trade stocks, manage your portfolio, place F&O orders, and access live market data — all through natural language.
 
@@ -23,15 +23,13 @@ Built with Ruby, powered by the official [MCP Ruby SDK](https://github.com/model
 
 | Feature | groww-mcp (this) | [darved2305](https://github.com/darved2305/groww-mcp) (TS) | [arkapravasinha](https://github.com/arkapravasinha/groww-mcp-server) (Python) | [karthik1729](https://github.com/karthik1729/groww-mcp) (Go) |
 |---------|:-:|:-:|:-:|:-:|
-| **Tools** | **25** | 23 (many broken) | ~20 | 15 |
+| **Tools** | **25** | 23 | ~20 | 15 |
 | **Auto TOTP auth** | ✅ | ❌ | ❌ | ❌ |
 | **Token auto-refresh** | ✅ | ❌ | ❌ | ❌ |
 | **3 auth methods** | ✅ | Token only | API Key only | Token only |
 | **Smart Orders (GTT/OCO)** | ✅ | ❌ | ❌ | ❌ |
 | **Option Chain + Greeks** | ✅ | ❌ | ❌ | ❌ |
-| **Instruments Search** | ✅ | ❌ | ✅ | ❌ |
-| **Backtesting** | ✅ | ❌ | ❌ | ❌ |
-| **Correct API paths** | ✅ | ❌ | ✅ | ✅ |
+| **Instruments Search** (local, CSV-based) | ✅ | ❌ | ✅ | ❌ |
 | **F&O support** | ✅ | ❌ | ✅ | ✅ |
 | **Subscription hints** | ✅ | ❌ | ❌ | ❌ |
 | **Official MCP SDK** | ✅ | ✅ | ✅ | Custom |
@@ -157,7 +155,7 @@ GROWW_ACCESS_TOKEN=eyJraWQi...your_access_token
 | `get_holdings` | All stocks in your DEMAT account with avg price, quantity, ISIN |
 | `get_positions` | Open intraday/F&O positions with unrealized P&L |
 | `get_margins` | Available cash, collateral, equity & F&O margin details |
-| `calculate_margin` | Pre-check margin requirement before placing orders |
+| `calculate_margin` | Pre-check margin requirement for a basket of orders before placing them |
 
 ### Orders (Free)
 
@@ -189,24 +187,23 @@ GROWW_ACCESS_TOKEN=eyJraWQi...your_access_token
 | `get_quote` | Live quote with OHLC, bid/ask, volume, change % |
 | `get_ltp` | Last traded price for up to 50 symbols at once |
 | `get_ohlc` | OHLC data for up to 50 symbols |
-| `get_option_chain` | Full option chain with OI, IV, and Greeks (Δ, Γ, Θ, ν) |
-| `get_historical_data` | Historical candlestick data for analysis |
+| `get_option_chain` | Full option chain for an expiry with OI, IV, and Greeks (Δ, Γ, Θ, ν) |
+| `get_greeks` | Greeks (Δ, Γ, Θ, ν, ρ) and IV for a specific option contract |
+| `get_historical_data` | Historical candlestick data for analysis (custom intervals supported) |
 
 > Market data tools require the [Groww Live Data subscription](https://groww.in/trade-api) (₹499 + GST/month). Without it, these tools will return a clear error message explaining how to subscribe.
 
 ### Instruments (Free)
 
+Instrument lookup runs **locally** against Groww's public instruments CSV (cached for 24h) — fast, and no Live Data subscription needed.
+
 | Tool | Description |
 |------|-------------|
-| `search_instruments` | Find stocks, F&O, ETFs by name or symbol |
-| `get_instrument_detail` | Lot size, tick size, expiry, contract details |
+| `search_instruments` | Find stocks, F&O, ETFs by name or symbol (local CSV search) |
+| `get_instrument_detail` | Lot size, tick size, expiry, contract details (local CSV lookup) |
 | `download_instruments` | Complete CSV of all tradable instruments |
 
-### Backtesting (₹499/mo subscription)
-
-| Tool | Description |
-|------|-------------|
-| `run_backtest` | Simulate a trading strategy on historical data |
+> **Note on backtesting:** the Groww API does not offer a backtesting endpoint, so this server doesn't ship a `run_backtest` tool. Use `get_historical_data` to pull candles and let your AI assistant run the analysis.
 
 ### Other
 
@@ -254,8 +251,8 @@ groww-mcp/
 │           ├── order_tools.rb         # place, modify, cancel, list, detail
 │           ├── smart_order_tools.rb   # GTT, OCO (create, modify, cancel, list)
 │           ├── market_tools.rb        # quote, LTP, OHLC, historical
-│           ├── option_chain_tools.rb  # option chain, order trades, backtest
-│           ├── instrument_tools.rb    # search, detail, CSV download
+│           ├── option_chain_tools.rb  # option chain, Greeks, order trades
+│           ├── instrument_tools.rb    # local search, detail, CSV download
 │           └── user_tools.rb          # profile
 ├── .env.example               # Configuration template
 ├── Gemfile                    # Dependencies
@@ -277,8 +274,8 @@ Looking for alternatives? Here's every Groww MCP server available:
 
 | Project | Language | Tools | Highlights | Limitations |
 |---------|----------|:-----:|------------|-------------|
-| **[groww-mcp](https://github.com/developerjai/groww-mcp)** (this) | Ruby | 25 | Auto TOTP, GTT/OCO, option chain, backtest | — |
-| [darved2305/groww-mcp](https://github.com/darved2305/groww-mcp) | TypeScript | 23 | Mock mode, SIP/MF tools | Wrong API paths, broken endpoints |
+| **[groww-mcp](https://github.com/developerjai/groww-mcp)** (this) | Ruby | 25 | Auto TOTP, GTT/OCO, option chain + Greeks, local instrument search | — |
+| [darved2305/groww-mcp](https://github.com/darved2305/groww-mcp) | TypeScript | 23 | Mock mode, SIP/MF tools | No auto-auth, no smart orders |
 | [arkapravasinha/groww-mcp-server](https://github.com/arkapravasinha/groww-mcp-server) | Python | ~20 | 11 technical analysis tools | No auto-auth, no smart orders |
 | [venkatakaushikvemani/groww-mcp](https://github.com/venkatakaushikvemani/groww-mcp) | TypeScript | 8 | npm published, intent-based routing | Minimal tool set |
 | [karthik1729/groww-mcp](https://github.com/karthik1729/groww-mcp) | Go | 15 | Correct API paths, margin calculator | No auto-auth, no option chain |
@@ -304,13 +301,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## License
 
-[MIT](LICENSE) — Jai Rajput
+[MIT](LICENSE)
 
 ## Author
 
-**Jai Rajput** — CTO & AI Engineer
-
-- GitHub: [@developerjai](https://github.com/developerjai)
-- LinkedIn: [Jai Rajput](https://www.linkedin.com/in/developer-jairajput/)
-
-Building AI-powered tools for Indian markets. If this project helps you, consider giving it a star!
+Building AI-powered tools for Indian markets.

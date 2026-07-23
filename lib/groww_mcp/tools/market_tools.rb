@@ -48,6 +48,8 @@ module GrowwMcp
 
     class GetLTP < GrowwMcp::BaseTool
       description "Get last traded price (LTP) for multiple stocks at once (max 50 symbols). " \
+                  "Symbols are sent to the API as comma-separated EXCHANGE_SYMBOL pairs " \
+                  "(e.g. NSE_RELIANCE,NSE_TCS) — bare symbols are automatically prefixed with the exchange. " \
                   "⚠️ Requires Groww Live Data subscription (₹499/mo)."
 
       input_schema(
@@ -55,12 +57,14 @@ module GrowwMcp
           symbols: {
             type: "array",
             items: { type: "string" },
-            description: "Array of trading symbols (max 50)",
+            description: "Array of trading symbols (max 50). Bare symbols (e.g. RELIANCE) get the " \
+                         "exchange prefix added automatically; already-prefixed pairs (e.g. NSE_RELIANCE) " \
+                         "are used as-is.",
           },
           exchange: {
             type: "string",
             enum: %w[NSE BSE],
-            description: "Exchange (default: NSE)",
+            description: "Exchange used to prefix bare symbols (default: NSE)",
           },
           segment: {
             type: "string",
@@ -93,6 +97,8 @@ module GrowwMcp
 
     class GetOHLC < GrowwMcp::BaseTool
       description "Get Open, High, Low, Close prices for multiple stocks (max 50). " \
+                  "Symbols are sent to the API as comma-separated EXCHANGE_SYMBOL pairs " \
+                  "(e.g. NSE_RELIANCE,NSE_TCS) — bare symbols are automatically prefixed with the exchange. " \
                   "⚠️ Requires Groww Live Data subscription (₹499/mo)."
 
       input_schema(
@@ -100,12 +106,14 @@ module GrowwMcp
           symbols: {
             type: "array",
             items: { type: "string" },
-            description: "Array of trading symbols (max 50)",
+            description: "Array of trading symbols (max 50). Bare symbols (e.g. RELIANCE) get the " \
+                         "exchange prefix added automatically; already-prefixed pairs (e.g. NSE_RELIANCE) " \
+                         "are used as-is.",
           },
           exchange: {
             type: "string",
             enum: %w[NSE BSE],
-            description: "Exchange (default: NSE)",
+            description: "Exchange used to prefix bare symbols (default: NSE)",
           },
           segment: {
             type: "string",
@@ -148,12 +156,16 @@ module GrowwMcp
             description: "Trading symbol (e.g., RELIANCE, NIFTY24JUL25000CE)",
           },
           start_time: {
-            type: "integer",
-            description: "Start timestamp in epoch seconds",
+            type: %w[integer string],
+            description: "Start time — either a \"yyyy-MM-dd HH:mm:ss\" string (e.g. \"2026-07-01 09:15:00\") " \
+                         "or a numeric epoch timestamp (epoch seconds are auto-converted to the " \
+                         "milliseconds the API expects; epoch milliseconds pass through as-is)",
           },
           end_time: {
-            type: "integer",
-            description: "End timestamp in epoch seconds",
+            type: %w[integer string],
+            description: "End time — either a \"yyyy-MM-dd HH:mm:ss\" string (e.g. \"2026-07-22 15:30:00\") " \
+                         "or a numeric epoch timestamp (epoch seconds are auto-converted to the " \
+                         "milliseconds the API expects; epoch milliseconds pass through as-is)",
           },
           exchange: {
             type: "string",
@@ -165,14 +177,21 @@ module GrowwMcp
             enum: %w[CASH FNO],
             description: "Market segment (default: CASH)",
           },
+          interval_in_minutes: {
+            type: "integer",
+            description: "Candle interval in minutes (optional — e.g. 1, 5, 15, 60, 1440 for daily)",
+          },
         },
         required: %w[trading_symbol start_time end_time],
       )
 
       class << self
-        def call(server_context:, trading_symbol:, start_time:, end_time:, exchange: "NSE", segment: "CASH")
+        def call(server_context:, trading_symbol:, start_time:, end_time:, exchange: "NSE", segment: "CASH",
+                 interval_in_minutes: nil)
           client = server_context[:client]
-          result = client.historical_candles(trading_symbol, start_time, end_time, exchange: exchange, segment: segment)
+          result = client.historical_candles(trading_symbol, start_time, end_time,
+                                             exchange: exchange, segment: segment,
+                                             interval_in_minutes: interval_in_minutes)
           format_response(result)
         rescue GrowwMcp::ForbiddenError
           MCP::Tool::Response.new([{
