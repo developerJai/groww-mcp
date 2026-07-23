@@ -70,32 +70,35 @@ module GrowwMcp
 
       input_schema(
         properties: {
+          segment: {
+            type: "string",
+            enum: %w[CASH FNO],
+            description: "Market segment for the whole basket (sent as query param)",
+          },
           orders: {
             type: "array",
-            description: "Array of order objects to calculate margin for",
+            description: "Array of order objects to calculate margin for (sent as the JSON request body)",
             items: {
               type: "object",
               properties: {
                 trading_symbol: { type: "string", description: "Stock/option symbol (e.g., RELIANCE, NIFTY24JUL25000CE)" },
-                exchange: { type: "string", enum: %w[NSE BSE], description: "Exchange" },
                 transaction_type: { type: "string", enum: %w[BUY SELL], description: "Buy or sell" },
-                order_type: { type: "string", enum: %w[MARKET LIMIT SL SL_M], description: "Order type" },
                 quantity: { type: "integer", description: "Number of shares/lots" },
                 price: { type: "number", description: "Limit price (for LIMIT/SL orders)" },
+                order_type: { type: "string", enum: %w[MARKET LIMIT SL SL_M], description: "Order type" },
                 product: { type: "string", enum: %w[CNC MIS NRML], description: "CNC=delivery, MIS=intraday, NRML=F&O" },
-                segment: { type: "string", enum: %w[CASH FNO], description: "Market segment" },
               },
-              required: %w[trading_symbol exchange transaction_type quantity product],
+              required: %w[trading_symbol transaction_type quantity order_type product],
             },
           },
         },
-        required: ["orders"],
+        required: %w[segment orders],
       )
 
       class << self
-        def call(server_context:, orders:)
+        def call(server_context:, segment:, orders:)
           client = server_context[:client]
-          result = client.calculate_margin(orders)
+          result = client.calculate_margin(orders, segment: segment)
           format_response(result)
         rescue GrowwMcp::ApiError => e
           error_response(e)

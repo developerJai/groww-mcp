@@ -5,22 +5,33 @@ module GrowwMcp
     class SearchInstruments < GrowwMcp::BaseTool
       description "Search for tradable instruments (stocks, F&O, ETFs) by name or symbol. " \
                   "Returns matching instruments with their trading symbols, exchanges, and segments. " \
-                  "Use this to find the correct trading_symbol before placing orders."
+                  "Use this to find the correct trading_symbol before placing orders. " \
+                  "Search runs locally against Groww's public instruments CSV (cached 24h) — " \
+                  "fast, and works without the Live Data subscription."
 
       input_schema(
         properties: {
           query: {
             type: "string",
-            description: "Search query — stock name or symbol (e.g., 'Reliance', 'NIFTY', 'HDFC')",
+            description: "Search query — stock name or symbol (e.g., 'Reliance', 'NIFTY', 'HDFC'). " \
+                         "Case-insensitive substring match on trading symbol and name.",
+          },
+          limit: {
+            type: "integer",
+            description: "Maximum number of results to return (default: 20)",
           },
         },
         required: ["query"],
       )
 
       class << self
-        def call(server_context:, query:)
+        def call(server_context:, query:, limit: 20)
           client = server_context[:client]
-          result = client.search_instruments(query)
+          result = client.search_instruments(query, limit: limit)
+          if result.empty?
+            return MCP::Tool::Response.new([{ type: "text", text: "No instruments matched '#{query}'." }])
+          end
+
           format_response(result)
         rescue GrowwMcp::ApiError => e
           error_response(e)
@@ -30,7 +41,9 @@ module GrowwMcp
 
     class GetInstrumentDetail < GrowwMcp::BaseTool
       description "Get detailed information about a specific instrument including lot size, tick size, " \
-                  "expiry date (for F&O), and other contract details."
+                  "expiry date (for F&O), and other contract details. " \
+                  "Resolved locally from Groww's public instruments CSV (cached 24h) — " \
+                  "works without the Live Data subscription."
 
       input_schema(
         properties: {
@@ -56,6 +69,14 @@ module GrowwMcp
         def call(server_context:, trading_symbol:, exchange: "NSE", segment: "CASH")
           client = server_context[:client]
           result = client.instrument_detail(trading_symbol, exchange: exchange, segment: segment)
+          if result.nil?
+            return MCP::Tool::Response.new([{
+              type: "text",
+              text: "No instrument found for '#{trading_symbol}' (#{exchange}/#{segment}). " \
+                    "Try search_instruments to find the exact trading symbol.",
+            }])
+          end
+
           format_response(result)
         rescue GrowwMcp::ApiError => e
           error_response(e)

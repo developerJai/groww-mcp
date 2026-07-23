@@ -39,13 +39,12 @@ module GrowwMcp
     Tools::GetLTP,
     Tools::GetOHLC,
     Tools::GetOptionChain,
+    Tools::GetGreeks,
     Tools::GetHistoricalData,
     # Instruments
     Tools::SearchInstruments,
     Tools::GetInstrumentDetail,
     Tools::DownloadInstruments,
-    # Backtesting
-    Tools::RunBacktest,
     # User
     Tools::GetProfile,
   ].freeze
