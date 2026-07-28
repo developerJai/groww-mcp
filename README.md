@@ -1,5 +1,7 @@
 # Groww MCP Server
 
+[![Gem Version](https://img.shields.io/gem/v/groww-mcp?logo=rubygems&label=gem)](https://rubygems.org/gems/groww-mcp)
+[![Gem Downloads](https://img.shields.io/gem/dt/groww-mcp?label=downloads)](https://rubygems.org/gems/groww-mcp)
 [![Ruby](https://img.shields.io/badge/Ruby-%3E%3D%203.1-red?logo=ruby)](https://www.ruby-lang.org/)
 [![MCP](https://img.shields.io/badge/MCP-compatible-blue?logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIgZmlsbD0id2hpdGUiLz48L3N2Zz4=)](https://modelcontextprotocol.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -44,6 +46,14 @@ Built with Ruby, powered by the official [MCP Ruby SDK](https://github.com/model
 
 ### Installation
 
+Install from [RubyGems](https://rubygems.org/gems/groww-mcp):
+
+```bash
+gem install groww-mcp
+```
+
+Or run from source:
+
 ```bash
 git clone https://github.com/developerjai/groww-mcp.git
 cd groww-mcp
@@ -67,8 +77,7 @@ Add to your `.mcp.json`:
   "mcpServers": {
     "groww": {
       "type": "stdio",
-      "command": "ruby",
-      "args": ["/path/to/groww-mcp/bin/groww-mcp"],
+      "command": "groww-mcp",
       "env": {
         "GROWW_TOTP_KEY": "your_totp_key",
         "GROWW_TOTP_SECRET": "your_totp_secret"
@@ -84,12 +93,13 @@ Or use with **Claude Desktop** — add to `claude_desktop_config.json`:
 {
   "mcpServers": {
     "groww": {
-      "command": "ruby",
-      "args": ["/path/to/groww-mcp/bin/groww-mcp"]
+      "command": "groww-mcp"
     }
   }
 }
 ```
+
+> Running from source instead of the gem? Use `"command": "ruby", "args": ["/path/to/groww-mcp/bin/groww-mcp"]`.
 
 ## Authentication
 
